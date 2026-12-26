@@ -28,13 +28,35 @@ jobs:
             compileOptions { encoding 'UTF-8' }
           }
           EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/bg.xml <<'EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+            <gradient android:angle="315" android:startColor="#4F46E5" android:endColor="#DB2777"/>
+          </shape>
+          EOF
+          cat > app/src/main/res/drawable/fg.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#FFFFFF" android:pathData="M54,34a23,23 0,1 0,0.1 0z"/>
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
+                android:pathData="M30,39L40,30M78,39L68,30M39,75L34,81M69,75L74,81"/>
+            <path android:strokeColor="#4F46E5" android:strokeWidth="6" android:strokeLineCap="round"
+                android:strokeLineJoin="round" android:pathData="M44,57L51,64L65,50"/>
+          </vector>
+          EOF
+          cat > app/src/main/res/drawable/icon.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@drawable/bg"/>
+            <foreground android:drawable="@drawable/fg"/>
+          </adaptive-icon>
+          EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
             <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
             <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-            <application android:label="کارهای امروز" android:supportsRtl="true"
+            <application android:icon="@drawable/icon" android:label="کارهای امروز" android:supportsRtl="true"
                 android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
               <activity android:name=".Main" android:exported="true">
                 <intent-filter>
