@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دفتر کلاس خصوصی</title>
+<meta name="claude:search" content="اپ فارسی مدیریت کلاس خصوصی. ثبت دانشجو، پایه، هزینه و زمان جلسه‌ها، پرداختی و بدهی. طراحی ساده مناسب موبایل.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14302b;--mute:#5d726d;--line:#d3ded9;--acc:#0f6b5c;--on:#fff;--due:#b3362b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1b19;--card:#172825;--ink:#e4efeb;--mute:#94aba5;--line:#2a403b;--acc:#55c2ac;--on:#08201b;--due:#ff8a7d;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1b19;--card:#172825;--ink:#e4efeb;--mute:#94aba5;--line:#2a403b;--acc:#55c2ac;--on:#08201b;--due:#ff8a7d;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Vazirmatn,Tahoma,sans-serif}
+main{max-width:34rem;margin:auto;padding:16px}
+h1{font-size:1.35rem;margin:0 0 8px}h2{font-size:1.05rem;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+small{color:var(--mute)}.due{color:var(--due);font-weight:700}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:9px 12px;max-width:100%}
+input,select{width:100%;margin-bottom:8px}
+button.p{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:700}
+label{font-size:.85rem;color:var(--mute)}
+.days{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}.days input{width:auto;margin:0 0 0 4px}
+#msg{color:var(--due)}
+</style>
+</head>
+<body>
+<main><h1>دفتر کلاس خصوصی</h1><div id="msg"></div><div id="app">در حال بارگذاری…</div></main>
+<script>
+const WD=['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
+const app=document.getElementById('app'),msg=document.getElementById('msg');
+let list=[],view={n:'home'},col=null,ready=false;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=s=>Number(String(s).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d]/g,''))||0;
+const money=n=>Math.abs(n).toLocaleString('fa-IR')+' تومان';
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const fd=s=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(new Date(s+'T12:00'));
+const debt=s=>s.sessions.reduce((a,x)=>a+x.fee,0)-s.payments.reduce((a,x)=>a+x.amount,0);
+const bal=s=>{const d=debt(s);return d>0?`<span class="due">بدهی ${money(d)}</span>`:`<small>${d<0?'بستانکار '+money(d):'تسویه'}</small>`};
+const dates=()=>{let h='';for(let i=30;i>=-180;i--){const d=new Date();d.setDate(d.getDate()+i);h+=`<option value="${iso(d)}" ${i?'':'selected'}>${fd(iso(d))}</option>`}return h};
+
+function studentForm(s={days:[]}){return `<form data-f="student" class="card">
+<label>نام و نام خانوادگی<input name="name" required value="${esc(s.name)}"></label>
+<label>پایه کلاسی<input name="grade" value="${esc(s.grade)}"></label>
+<label>شماره تماس<input name="phone" inputmode="tel" value="${esc(s.phone)}"></label>
+<label>هزینه هر جلسه (تومان)<input name="fee" inputmode="numeric" required value="${esc(s.fee)}"></label>
+<label>ساعت کلاس<input name="time" type="time" value="${esc(s.time)}"></label>
+<div class="days">${WD.map((d,i)=>`<label><input type="checkbox" name="days" value="${i}" ${s.days.includes(i)?'checked':''}>${d}</label>`).join('')}</div>
+<button class="p">ذخیره دانشجو</button></form>`}
+
+const item=s=>`<button class="card row" style="width:100%" data-go="${s.id}"><span><b>${esc(s.name)}</b><br><small>${esc(s.grade)}</small></span>${bal(s)}</button>`;
+
+function render(){
+ if(!ready)return;
+ const s=list.find(x=>x.id===view.id);
+ if(view.n==='form'){app.innerHTML=`<button data-go="${s?s.id:''}">بازگشت</button><h2>${s?'ویرایش':'دانشجوی جدید'}</h2>`+studentForm(s);return}
+ if(!s){
+  const t=(new Date().getDay()+1)%7;
+  const today=list.filter(x=>x.days.includes(t)).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  app.innerHTML=`<div class="card">مجموع بدهی‌ها: <b class="due">${money(list.reduce((a,x)=>a+Math.max(0,debt(x)),0))}</b></div>
+  <h2>کلاس‌های امروز (${WD[t]})</h2>${today.map(x=>`<button class="card row" style="width:100%" data-go="${x.id}"><b>${esc(x.name)}</b><span>${esc(x.time)}</span></button>`).join('')||'<small>امروز کلاسی ندارید.</small>'}
+  <div class="row"><h2>دانشجویان</h2><button class="p" data-act="new">افزودن دانشجو</button></div>${list.map(item).join('')||'<small>هنوز دانشجویی ثبت نشده است.</small>'}`;return}
+ const rows=(k,f)=>s[k].map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)).map(([x,i])=>`<div class="card row"><span>${fd(x.date)}<br><small>${f(x)}</small></span><button data-del="${k}:${i}">${view.arm===k+':'+i?'مطمئنید؟':'حذف'}</button></div>`).join('')||'<small>موردی ثبت نشده است.</small>';
+ app.innerHTML=`<button data-go="">بازگشت</button>
+ <h2>${esc(s.name)}</h2><div class="card">پایه: ${esc(s.grade)}<br>تماس: ${esc(s.phone)}<br>هر جلسه: ${money(s.fee)}<br>روزها: ${s.days.map(i=>WD[i]).join('، ')} ${esc(s.time)}<br>${bal(s)}</div>
+ <button data-act="edit">ویرایش مشخصات</button> <button data-act="remove">${view.arm==='all'?'برای حذف دوباره بزنید':'حذف دانشجو'}</button>
+ <h2>ثبت جلسه</h2><form data-f="sessions"><select name="date">${dates()}</select><input type="time" name="time" required value="${esc(s.time)}"><button class="p">ثبت جلسه</button></form>
+ <h2>ثبت پرداخت</h2><form data-f="payments"><select name="date">${dates()}</select><input name="amount" inputmode="numeric" placeholder="مبلغ (تومان)" required><button class="p">ثبت پرداخت</button></form>
+ <h2>جلسه‌ها (${s.sessions.length.toLocaleString('fa-IR')})</h2>${rows('sessions',x=>'ساعت '+esc(x.time)+'، '+money(x.fee))}
+ <h2>پرداختی‌ها</h2>${rows('payments',x=>money(x.amount))}`;
+}
+
+async function save(s,remove){
+ try{
+  const next=list.filter(x=>x.id!==s.id);if(!remove)next.push(s);
+  if(col){const d=col.doc(s.id);remove?await d.delete():await d.set(s)}
+  else localStorage.setItem('classes',JSON.stringify(next));
+  list=next;msg.textContent='';return true;
+ }catch(e){msg.textContent='ذخیره نشد. اتصال را بررسی و دوباره تلاش کنید.';return false}
+}
+
+app.onsubmit=async e=>{
+ e.preventDefault();const f=e.target,d=new FormData(f),k=f.dataset.f,btn=f.querySelector('button.p');
+ const old=list.find(x=>x.id===view.id),s=old?JSON.parse(JSON.stringify(old)):{id:'s'+Date.now(),sessions:[],payments:[]};
+ if(k==='student'){Object.assign(s,{name:d.get('name'),grade:d.get('grade'),phone:d.get('phone'),time:d.get('time'),fee:num(d.get('fee')),days:d.getAll('days').map(Number)})}
+ else if(k==='sessions')s.sessions.push({date:d.get('date'),time:d.get('time'),fee:s.fee});
+ else{const a=num(d.get('amount'));if(!a)return;s.payments.push({date:d.get('date'),amount:a})}
+ btn.disabled=true;
+ if(await save(s)){view={n:'s',id:s.id};render()}else btn.disabled=false;
+};
+app.onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;const {go,act,del}=b.dataset;
+ const s=list.find(x=>x.id===view.id);
+ if(go!==undefined)view={n:'s',id:go};
+ else if(act==='new')view={n:'form'};
+ else if(act==='edit')view={n:'form',id:view.id};
+ else if(act==='remove'){if(view.arm!=='all')view.arm='all';else if(await save(s,true))view={n:'home'}}
+ else if(del){if(view.arm!==del)view.arm=del;else{const [k,i]=del.split(':'),c=JSON.parse(JSON.stringify(s));c[k].splice(+i,1);if(await save(c))view.arm=null}}
+ else return;
+ render();
+};
+
+(async()=>{
+ const db=window.claude?await claude.use('db'):null,user=window.claude?await claude.use('user'):null;
+ const id=user&&await user.id();
+ if(db&&id){
+  col=db.collection('data/users/'+id);
+  col.onSnapshot(q=>{list=q.docs.map(d=>JSON.parse(JSON.stringify(d.data())));const first=!ready;ready=true;if(first||(view.n!=='form'&&!app.contains(document.activeElement)))render()},()=>{msg.textContent='خواندن اطلاعات ممکن نشد. صفحه را دوباره باز کنید.'});
+ }else{
+  try{list=JSON.parse(localStorage.getItem('classes'))||[]}catch(e){}
+  msg.textContent='اطلاعات فقط روی همین دستگاه ذخیره می‌شود.';ready=true;render();
+ }
+})().catch(()=>{msg.textContent='بارگذاری ناموفق بود. صفحه را دوباره باز کنید.'});
+</script>
+</body>
+</html>
