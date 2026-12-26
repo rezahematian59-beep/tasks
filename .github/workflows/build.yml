@@ -24,7 +24,7 @@ jobs:
           android {
             namespace 'ir.my.tasks'
             compileSdk 34
-            defaultConfig { applicationId 'ir.my.tasks'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'ir.my.tasks'; minSdk 26; targetSdk 34; versionCode 2; versionName '2.0' }
             compileOptions { encoding 'UTF-8' }
           }
           EOF
@@ -35,7 +35,7 @@ jobs:
             <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
             <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
             <application android:label="کارهای امروز" android:supportsRtl="true"
-                android:theme="@android:style/Theme.DeviceDefault.Light">
+                android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
               <activity android:name=".Main" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
@@ -52,6 +52,7 @@ jobs:
           package ir.my.tasks;
           import android.app.*;
           import android.content.*;
+          import android.media.*;
           import java.util.Map;
 
           public class Alarm extends BroadcastReceiver {
@@ -75,13 +76,27 @@ jobs:
                 }
                 return;
               }
-              NotificationManager n = c.getSystemService(NotificationManager.class);
-              n.createNotificationChannel(new NotificationChannel("r", "یادآوری", NotificationManager.IMPORTANCE_HIGH));
-              n.notify(i.getIntExtra("id", 0), new Notification.Builder(c, "r")
-                  .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                  .setContentTitle("یادآوری")
+                NotificationManager n = c.getSystemService(NotificationManager.class);
+              int id = i.getIntExtra("id", 0);
+              if ("stop".equals(i.getAction())) { n.cancel(id); return; }
+              NotificationChannel ch = new NotificationChannel("alarm", "آلارم", NotificationManager.IMPORTANCE_HIGH);
+              ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                  new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+              ch.enableVibration(true);
+              ch.setVibrationPattern(new long[]{0, 800, 600});
+              n.createNotificationChannel(ch);
+              PendingIntent stop = PendingIntent.getBroadcast(c, id,
+                  new Intent(c, Alarm.class).setAction("stop").putExtra("id", id), PendingIntent.FLAG_IMMUTABLE);
+              Notification note = new Notification.Builder(c, "alarm")
+                  .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                  .setContentTitle("⏰ وقتشه!")
                   .setContentText(i.getStringExtra("text"))
-                  .setAutoCancel(true).build());
+                  .setCategory(Notification.CATEGORY_ALARM)
+                  .setDeleteIntent(stop)
+                  .addAction(new Notification.Action.Builder(null, "خاموش کن", stop).build())
+                  .build();
+              note.flags |= Notification.FLAG_INSISTENT;
+              n.notify(id, note);
             }
           }
           EOF
@@ -89,8 +104,10 @@ jobs:
           package ir.my.tasks;
           import android.app.*;
           import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.*;
-          import android.view.View;
+          import android.view.*;
           import android.widget.*;
           import java.text.SimpleDateFormat;
           import java.util.*;
@@ -99,30 +116,78 @@ jobs:
             SharedPreferences db;
             LinearLayout list;
 
+            int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+            GradientDrawable box(int radius, int... colors) {
+              GradientDrawable g = new GradientDrawable();
+              if (colors.length == 1) g.setColor(colors[0]);
+              else { g.setColors(colors); g.setOrientation(GradientDrawable.Orientation.TL_BR); }
+              g.setCornerRadius(dp(radius));
+              return g;
+            }
+
+            TextView label(String s, int size, int color) {
+              TextView t = new TextView(this);
+              t.setText(s);
+              t.setTextSize(size);
+              t.setTextColor(color);
+              return t;
+            }
+
+            LinearLayout.LayoutParams gap(int top) {
+              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+              p.setMargins(dp(16), dp(top), dp(16), 0);
+              return p;
+            }
+
             @Override public void onCreate(Bundle b) {
               super.onCreate(b);
               db = getSharedPreferences("t", 0);
               if (Build.VERSION.SDK_INT >= 33)
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              getWindow().setStatusBarColor(0xFF4F46E5);
+              getWindow().getDecorView().setSystemUiVisibility(0);
+
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
               root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-              root.setPadding(40, 60, 40, 40);
+              root.setBackgroundColor(0xFFF3F2FF);
+
+              LinearLayout head = new LinearLayout(this);
+              head.setOrientation(LinearLayout.VERTICAL);
+              head.setPadding(dp(24), dp(32), dp(24), dp(32));
+              head.setBackground(box(28, 0xFF4F46E5, 0xFFDB2777));
+              TextView title = label("کارهای امروز", 30, Color.WHITE);
+              title.setTypeface(null, 1);
+              head.addView(title);
+              head.addView(label("هیچ کاری از یادت نمی‌ره ✨", 15, 0xFFE9E7FF));
+              root.addView(head);
+
               EditText input = new EditText(this);
               input.setHint("چه کاری داری؟");
-              Button add = new Button(this);
-              add.setText("انتخاب ساعت و افزودن");
+              input.setTextColor(0xFF1E1B4B);
+              input.setHintTextColor(0xFF8B89A6);
+              input.setPadding(dp(18), dp(16), dp(18), dp(16));
+              input.setBackground(box(18, Color.WHITE));
+              root.addView(input, gap(20));
+
+              TextView add = label("⏰  تنظیم ساعت آلارم", 17, Color.WHITE);
+              add.setGravity(Gravity.CENTER);
+              add.setPadding(0, dp(16), 0, dp(16));
+              add.setBackground(box(18, 0xFF4F46E5, 0xFF7C3AED));
+              root.addView(add, gap(10));
+
               list = new LinearLayout(this);
               list.setOrientation(LinearLayout.VERTICAL);
+              list.setPadding(0, 0, 0, dp(24));
               ScrollView scroll = new ScrollView(this);
               scroll.addView(list);
-              root.addView(input);
-              root.addView(add);
               root.addView(scroll);
               setContentView(root);
+
               add.setOnClickListener(v -> {
                 String text = input.getText().toString().trim();
-                if (text.isEmpty()) return;
+                if (text.isEmpty()) { input.setError("اول کار رو بنویس"); return; }
                 Calendar now = Calendar.getInstance();
                 new TimePickerDialog(this, (p, h, m) -> {
                   Calendar at = Calendar.getInstance();
@@ -137,25 +202,48 @@ jobs:
                   draw();
                 }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
               });
-              draw();
             }
+
+            @Override protected void onResume() { super.onResume(); draw(); }
 
             void draw() {
               list.removeAllViews();
-              for (Map.Entry<String, ?> e : db.getAll().entrySet()) {
+              List<Map.Entry<String, ?>> all = new ArrayList<>(db.getAll().entrySet());
+              all.sort(Comparator.comparingLong(e -> Long.parseLong(((String) e.getValue()).split("\\|", 2)[0])));
+              if (all.isEmpty()) {
+                TextView empty = label("🌤\nهنوز کاری ثبت نکردی", 17, 0xFF8B89A6);
+                empty.setGravity(Gravity.CENTER);
+                list.addView(empty, gap(48));
+              }
+              for (Map.Entry<String, ?> e : all) {
                 String[] p = ((String) e.getValue()).split("\\|", 2);
                 int id = Integer.parseInt(e.getKey());
-                TextView row = new TextView(this);
-                row.setTextSize(18);
-                row.setPadding(10, 30, 10, 30);
-                row.setText(new SimpleDateFormat("HH:mm").format(new Date(Long.parseLong(p[0]))) + "   " + p[1]);
-                row.setOnLongClickListener(v -> {
-                  getSystemService(AlarmManager.class).cancel(Alarm.pi(this, id, p[1]));
-                  db.edit().remove(e.getKey()).apply();
-                  draw();
-                  return true;
-                });
-                list.addView(row);
+                long time = Long.parseLong(p[0]);
+                boolean past = time <= System.currentTimeMillis();
+                LinearLayout card = new LinearLayout(this);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(16), dp(14), dp(8), dp(14));
+                card.setBackground(box(18, Color.WHITE));
+                card.setElevation(dp(3));
+                TextView clock = label(new SimpleDateFormat("HH:mm").format(new Date(time)), 20, past ? 0xFF8B89A6 : 0xFF4F46E5);
+                clock.setTypeface(null, 1);
+                card.addView(clock);
+                TextView name = label(p[1], 17, past ? 0xFF8B89A6 : 0xFF1E1B4B);
+                name.setPadding(dp(16), 0, dp(8), 0);
+                card.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                TextView del = label("✕", 20, 0xFFDB2777);
+                del.setPadding(dp(14), dp(10), dp(14), dp(10));
+                del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setMessage("این کار حذف بشه؟")
+                    .setPositiveButton("حذف", (d, w) -> {
+                      getSystemService(AlarmManager.class).cancel(Alarm.pi(this, id, p[1]));
+                      getSystemService(NotificationManager.class).cancel(id);
+                      db.edit().remove(e.getKey()).apply();
+                      draw();
+                    })
+                    .setNegativeButton("نه", null).show());
+                card.addView(del);
+                list.addView(card, gap(12));
               }
             }
           }
