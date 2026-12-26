@@ -1,277 +1,90 @@
-name: build-apk
-on: [push, workflow_dispatch]
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.7'
-      - name: write project
+          gradle-version: '8.9'
+      - name: Keep one signing key (so updates keep your data)
         run: |
-          mkdir -p app/src/main/java/ir/my/tasks
+          if [ ! -f app.keystore ]; then
+            keytool -genkeypair -keystore app.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Class App"
+            git config user.name github-actions
+            git config user.email github-actions@github.com
+            git add app.keystore
+            git commit -m "Add signing key"
+            git push
+          fi
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/ir/myclass/app app/src/main/assets
+          cp index.html app/src/main/assets/
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           EOF
           cat > app/build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.5.2' }
+          plugins { id 'com.android.application' version '8.7.3' }
           android {
-            namespace 'ir.my.tasks'
-            compileSdk 34
-            defaultConfig { applicationId 'ir.my.tasks'; minSdk 26; targetSdk 34; versionCode 2; versionName '2.0' }
-            compileOptions { encoding 'UTF-8' }
+            namespace 'ir.myclass.app'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'ir.myclass.app'
+              minSdk 24
+              targetSdk 34
+              versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+              versionName '1.0'
+            }
+            signingConfigs { debug { storeFile rootProject.file('app.keystore') } }
           }
-          EOF
-          mkdir -p app/src/main/res/drawable
-          cat > app/src/main/res/drawable/bg.xml <<'EOF'
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-            <gradient android:angle="315" android:startColor="#4F46E5" android:endColor="#DB2777"/>
-          </shape>
-          EOF
-          cat > app/src/main/res/drawable/fg.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-            <path android:fillColor="#FFFFFF" android:pathData="M54,34a23,23 0,1 0,0.1 0z"/>
-            <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
-                android:pathData="M30,39L40,30M78,39L68,30M39,75L34,81M69,75L74,81"/>
-            <path android:strokeColor="#4F46E5" android:strokeWidth="6" android:strokeLineCap="round"
-                android:strokeLineJoin="round" android:pathData="M44,57L51,64L65,50"/>
-          </vector>
-          EOF
-          cat > app/src/main/res/drawable/icon.xml <<'EOF'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-            <background android:drawable="@drawable/bg"/>
-            <foreground android:drawable="@drawable/fg"/>
-          </adaptive-icon>
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-            <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
-            <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
-            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-            <application android:icon="@drawable/icon" android:label="کارهای امروز" android:supportsRtl="true"
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="دفتر کلاس" android:icon="@android:drawable/ic_menu_agenda"
                 android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
-              <activity android:name=".Main" android:exported="true">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
-              <receiver android:name=".Alarm" android:exported="false">
-                <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
-              </receiver>
             </application>
           </manifest>
           EOF
-          cat > app/src/main/java/ir/my/tasks/Alarm.java <<'EOF'
-          package ir.my.tasks;
-          import android.app.*;
-          import android.content.*;
-          import android.media.*;
-          import java.util.Map;
-
-          public class Alarm extends BroadcastReceiver {
-            static PendingIntent pi(Context c, int id, String text) {
-              Intent i = new Intent(c, Alarm.class).putExtra("text", text).putExtra("id", id);
-              return PendingIntent.getBroadcast(c, id, i,
-                  PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            }
-            static void set(Context c, int id, long time, String text) {
-              PendingIntent open = PendingIntent.getActivity(c, 0,
-                  new Intent(c, Main.class), PendingIntent.FLAG_IMMUTABLE);
-              c.getSystemService(AlarmManager.class).setAlarmClock(
-                  new AlarmManager.AlarmClockInfo(time, open), pi(c, id, text));
-            }
-            @Override public void onReceive(Context c, Intent i) {
-              if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) {
-                for (Map.Entry<String, ?> e : c.getSharedPreferences("t", 0).getAll().entrySet()) {
-                  String[] p = ((String) e.getValue()).split("\\|", 2);
-                  long time = Long.parseLong(p[0]);
-                  if (time > System.currentTimeMillis()) set(c, Integer.parseInt(e.getKey()), time, p[1]);
-                }
-                return;
-              }
-                NotificationManager n = c.getSystemService(NotificationManager.class);
-              int id = i.getIntExtra("id", 0);
-              if ("stop".equals(i.getAction())) { n.cancel(id); return; }
-              NotificationChannel ch = new NotificationChannel("alarm", "آلارم", NotificationManager.IMPORTANCE_HIGH);
-              ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                  new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
-              ch.enableVibration(true);
-              ch.setVibrationPattern(new long[]{0, 800, 600});
-              n.createNotificationChannel(ch);
-              PendingIntent stop = PendingIntent.getBroadcast(c, id,
-                  new Intent(c, Alarm.class).setAction("stop").putExtra("id", id), PendingIntent.FLAG_IMMUTABLE);
-              Notification note = new Notification.Builder(c, "alarm")
-                  .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                  .setContentTitle("⏰ وقتشه!")
-                  .setContentText(i.getStringExtra("text"))
-                  .setCategory(Notification.CATEGORY_ALARM)
-                  .setDeleteIntent(stop)
-                  .addAction(new Notification.Action.Builder(null, "خاموش کن", stop).build())
-                  .build();
-              note.flags |= Notification.FLAG_INSISTENT;
-              n.notify(id, note);
-            }
-          }
-          EOF
-          cat > app/src/main/java/ir/my/tasks/Main.java <<'EOF'
-          package ir.my.tasks;
-          import android.app.*;
-          import android.content.SharedPreferences;
-          import android.graphics.Color;
-          import android.graphics.drawable.GradientDrawable;
-          import android.os.*;
-          import android.view.*;
-          import android.widget.*;
-          import java.text.SimpleDateFormat;
-          import java.util.*;
-
-          public class Main extends Activity {
-            SharedPreferences db;
-            LinearLayout list;
-
-            int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-
-            GradientDrawable box(int radius, int... colors) {
-              GradientDrawable g = new GradientDrawable();
-              if (colors.length == 1) g.setColor(colors[0]);
-              else { g.setColors(colors); g.setOrientation(GradientDrawable.Orientation.TL_BR); }
-              g.setCornerRadius(dp(radius));
-              return g;
-            }
-
-            TextView label(String s, int size, int color) {
-              TextView t = new TextView(this);
-              t.setText(s);
-              t.setTextSize(size);
-              t.setTextColor(color);
-              return t;
-            }
-
-            LinearLayout.LayoutParams gap(int top) {
-              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-              p.setMargins(dp(16), dp(top), dp(16), 0);
-              return p;
-            }
-
-            @Override public void onCreate(Bundle b) {
+          cat > app/src/main/java/ir/myclass/app/MainActivity.java <<'EOF'
+          package ir.myclass.app;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
-              db = getSharedPreferences("t", 0);
-              if (Build.VERSION.SDK_INT >= 33)
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-              getWindow().setStatusBarColor(0xFF4F46E5);
-              getWindow().getDecorView().setSystemUiVisibility(0);
-
-              LinearLayout root = new LinearLayout(this);
-              root.setOrientation(LinearLayout.VERTICAL);
-              root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-              root.setBackgroundColor(0xFFF3F2FF);
-
-              LinearLayout head = new LinearLayout(this);
-              head.setOrientation(LinearLayout.VERTICAL);
-              head.setPadding(dp(24), dp(32), dp(24), dp(32));
-              head.setBackground(box(28, 0xFF4F46E5, 0xFFDB2777));
-              TextView title = label("کارهای امروز", 30, Color.WHITE);
-              title.setTypeface(null, 1);
-              head.addView(title);
-              head.addView(label("هیچ کاری از یادت نمی‌ره ✨", 15, 0xFFE9E7FF));
-              root.addView(head);
-
-              EditText input = new EditText(this);
-              input.setHint("چه کاری داری؟");
-              input.setTextColor(0xFF1E1B4B);
-              input.setHintTextColor(0xFF8B89A6);
-              input.setPadding(dp(18), dp(16), dp(18), dp(16));
-              input.setBackground(box(18, Color.WHITE));
-              root.addView(input, gap(20));
-
-              TextView add = label("⏰  تنظیم ساعت آلارم", 17, Color.WHITE);
-              add.setGravity(Gravity.CENTER);
-              add.setPadding(0, dp(16), 0, dp(16));
-              add.setBackground(box(18, 0xFF4F46E5, 0xFF7C3AED));
-              root.addView(add, gap(10));
-
-              list = new LinearLayout(this);
-              list.setOrientation(LinearLayout.VERTICAL);
-              list.setPadding(0, 0, 0, dp(24));
-              ScrollView scroll = new ScrollView(this);
-              scroll.addView(list);
-              root.addView(scroll);
-              setContentView(root);
-
-              add.setOnClickListener(v -> {
-                String text = input.getText().toString().trim();
-                if (text.isEmpty()) { input.setError("اول کار رو بنویس"); return; }
-                Calendar now = Calendar.getInstance();
-                new TimePickerDialog(this, (p, h, m) -> {
-                  Calendar at = Calendar.getInstance();
-                  at.set(Calendar.HOUR_OF_DAY, h);
-                  at.set(Calendar.MINUTE, m);
-                  at.set(Calendar.SECOND, 0);
-                  if (at.getTimeInMillis() <= System.currentTimeMillis()) at.add(Calendar.DATE, 1);
-                  int id = (int) (System.currentTimeMillis() / 1000);
-                  db.edit().putString("" + id, at.getTimeInMillis() + "|" + text).apply();
-                  Alarm.set(this, id, at.getTimeInMillis(), text);
-                  input.setText("");
-                  draw();
-                }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
-              });
-            }
-
-            @Override protected void onResume() { super.onResume(); draw(); }
-
-            void draw() {
-              list.removeAllViews();
-              List<Map.Entry<String, ?>> all = new ArrayList<>(db.getAll().entrySet());
-              all.sort(Comparator.comparingLong(e -> Long.parseLong(((String) e.getValue()).split("\\|", 2)[0])));
-              if (all.isEmpty()) {
-                TextView empty = label("🌤\nهنوز کاری ثبت نکردی", 17, 0xFF8B89A6);
-                empty.setGravity(Gravity.CENTER);
-                list.addView(empty, gap(48));
-              }
-              for (Map.Entry<String, ?> e : all) {
-                String[] p = ((String) e.getValue()).split("\\|", 2);
-                int id = Integer.parseInt(e.getKey());
-                long time = Long.parseLong(p[0]);
-                boolean past = time <= System.currentTimeMillis();
-                LinearLayout card = new LinearLayout(this);
-                card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setPadding(dp(16), dp(14), dp(8), dp(14));
-                card.setBackground(box(18, Color.WHITE));
-                card.setElevation(dp(3));
-                TextView clock = label(new SimpleDateFormat("HH:mm").format(new Date(time)), 20, past ? 0xFF8B89A6 : 0xFF4F46E5);
-                clock.setTypeface(null, 1);
-                card.addView(clock);
-                TextView name = label(p[1], 17, past ? 0xFF8B89A6 : 0xFF1E1B4B);
-                name.setPadding(dp(16), 0, dp(8), 0);
-                card.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                TextView del = label("✕", 20, 0xFFDB2777);
-                del.setPadding(dp(14), dp(10), dp(14), dp(10));
-                del.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setMessage("این کار حذف بشه؟")
-                    .setPositiveButton("حذف", (d, w) -> {
-                      getSystemService(AlarmManager.class).cancel(Alarm.pi(this, id, p[1]));
-                      getSystemService(NotificationManager.class).cancel(id);
-                      db.edit().remove(e.getKey()).apply();
-                      draw();
-                    })
-                    .setNegativeButton("نه", null).show());
-                card.addView(del);
-                list.addView(card, gap(12));
-              }
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.loadUrl("file:///android_asset/index.html");
+              setContentView(w);
             }
           }
           EOF
-      - run: gradle :app:assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v6
         with:
-          name: my-app
+          name: class-app-apk
           path: app/build/outputs/apk/debug/app-debug.apk
