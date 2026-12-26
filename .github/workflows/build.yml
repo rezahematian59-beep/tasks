@@ -1,0 +1,167 @@
+name: build-apk
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: write project
+        run: |
+          mkdir -p app/src/main/java/ir/my/tasks
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'ir.my.tasks'
+            compileSdk 34
+            defaultConfig { applicationId 'ir.my.tasks'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+            compileOptions { encoding 'UTF-8' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+            <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+            <application android:label="کارهای امروز" android:supportsRtl="true"
+                android:theme="@android:style/Theme.DeviceDefault.Light">
+              <activity android:name=".Main" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <receiver android:name=".Alarm" android:exported="false">
+                <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+              </receiver>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/ir/my/tasks/Alarm.java <<'EOF'
+          package ir.my.tasks;
+          import android.app.*;
+          import android.content.*;
+          import java.util.Map;
+
+          public class Alarm extends BroadcastReceiver {
+            static PendingIntent pi(Context c, int id, String text) {
+              Intent i = new Intent(c, Alarm.class).putExtra("text", text).putExtra("id", id);
+              return PendingIntent.getBroadcast(c, id, i,
+                  PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            }
+            static void set(Context c, int id, long time, String text) {
+              PendingIntent open = PendingIntent.getActivity(c, 0,
+                  new Intent(c, Main.class), PendingIntent.FLAG_IMMUTABLE);
+              c.getSystemService(AlarmManager.class).setAlarmClock(
+                  new AlarmManager.AlarmClockInfo(time, open), pi(c, id, text));
+            }
+            @Override public void onReceive(Context c, Intent i) {
+              if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) {
+                for (Map.Entry<String, ?> e : c.getSharedPreferences("t", 0).getAll().entrySet()) {
+                  String[] p = ((String) e.getValue()).split("\\|", 2);
+                  long time = Long.parseLong(p[0]);
+                  if (time > System.currentTimeMillis()) set(c, Integer.parseInt(e.getKey()), time, p[1]);
+                }
+                return;
+              }
+              NotificationManager n = c.getSystemService(NotificationManager.class);
+              n.createNotificationChannel(new NotificationChannel("r", "یادآوری", NotificationManager.IMPORTANCE_HIGH));
+              n.notify(i.getIntExtra("id", 0), new Notification.Builder(c, "r")
+                  .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                  .setContentTitle("یادآوری")
+                  .setContentText(i.getStringExtra("text"))
+                  .setAutoCancel(true).build());
+            }
+          }
+          EOF
+          cat > app/src/main/java/ir/my/tasks/Main.java <<'EOF'
+          package ir.my.tasks;
+          import android.app.*;
+          import android.content.SharedPreferences;
+          import android.os.*;
+          import android.view.View;
+          import android.widget.*;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
+
+          public class Main extends Activity {
+            SharedPreferences db;
+            LinearLayout list;
+
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              db = getSharedPreferences("t", 0);
+              if (Build.VERSION.SDK_INT >= 33)
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              LinearLayout root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+              root.setPadding(40, 60, 40, 40);
+              EditText input = new EditText(this);
+              input.setHint("چه کاری داری؟");
+              Button add = new Button(this);
+              add.setText("انتخاب ساعت و افزودن");
+              list = new LinearLayout(this);
+              list.setOrientation(LinearLayout.VERTICAL);
+              ScrollView scroll = new ScrollView(this);
+              scroll.addView(list);
+              root.addView(input);
+              root.addView(add);
+              root.addView(scroll);
+              setContentView(root);
+              add.setOnClickListener(v -> {
+                String text = input.getText().toString().trim();
+                if (text.isEmpty()) return;
+                Calendar now = Calendar.getInstance();
+                new TimePickerDialog(this, (p, h, m) -> {
+                  Calendar at = Calendar.getInstance();
+                  at.set(Calendar.HOUR_OF_DAY, h);
+                  at.set(Calendar.MINUTE, m);
+                  at.set(Calendar.SECOND, 0);
+                  if (at.getTimeInMillis() <= System.currentTimeMillis()) at.add(Calendar.DATE, 1);
+                  int id = (int) (System.currentTimeMillis() / 1000);
+                  db.edit().putString("" + id, at.getTimeInMillis() + "|" + text).apply();
+                  Alarm.set(this, id, at.getTimeInMillis(), text);
+                  input.setText("");
+                  draw();
+                }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+              });
+              draw();
+            }
+
+            void draw() {
+              list.removeAllViews();
+              for (Map.Entry<String, ?> e : db.getAll().entrySet()) {
+                String[] p = ((String) e.getValue()).split("\\|", 2);
+                int id = Integer.parseInt(e.getKey());
+                TextView row = new TextView(this);
+                row.setTextSize(18);
+                row.setPadding(10, 30, 10, 30);
+                row.setText(new SimpleDateFormat("HH:mm").format(new Date(Long.parseLong(p[0]))) + "   " + p[1]);
+                row.setOnLongClickListener(v -> {
+                  getSystemService(AlarmManager.class).cancel(Alarm.pi(this, id, p[1]));
+                  db.edit().remove(e.getKey()).apply();
+                  draw();
+                  return true;
+                });
+                list.addView(row);
+              }
+            }
+          }
+          EOF
+      - run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-app
+          path: app/build/outputs/apk/debug/app-debug.apk
