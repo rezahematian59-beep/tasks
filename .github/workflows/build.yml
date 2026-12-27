@@ -54,7 +54,7 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="دفتر کلاس" android:icon="@android:drawable/ic_menu_agenda"
+            <application android:label="دفتر کلاس" android:icon="@mipmap/ic_launcher"
                 android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true"
                   android:windowSoftInputMode="adjustResize"
@@ -132,6 +132,35 @@ jobs:
               w.evaluateJavascript("goBack()", r -> { if (!"true".equals(r)) finish(); });
             }
           }
+          EOF
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/drawable/ic_bg.xml <<'EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+            <gradient android:angle="315" android:startColor="#7C6CFF" android:endColor="#2E1F8F"/>
+          </shape>
+          EOF
+          cat > app/src/main/res/drawable/ic_fg.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#FFFFFF" android:pathData="M27,58 Q41,53 52.5,61 L52.5,82 Q41,74 27,78 Z"/>
+            <path android:fillColor="#E4E0FF" android:pathData="M81,58 Q67,53 55.5,61 L55.5,82 Q67,74 81,78 Z"/>
+            <path android:fillColor="#FFC83D" android:pathData="M54,26 L82,39 L54,52 L26,39 Z"/>
+            <path android:fillColor="#F2AE1B" android:pathData="M38,47 L54,54.5 L70,47 L70,54 Q54,63 38,54 Z"/>
+            <path android:fillColor="#FFC83D" android:pathData="M77,41 L80,41 L80,53 L82,58 L75,58 L77,53 Z"/>
+          </vector>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@drawable/ic_bg"/>
+            <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          EOF
+          mkdir -p app/src/main/res/mipmap-anydpi
+          cat > app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+            <item android:drawable="@drawable/ic_bg"/>
+            <item android:drawable="@drawable/ic_fg"/>
+          </layer-list>
           EOF
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v6
