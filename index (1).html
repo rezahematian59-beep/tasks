@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دفتر کلاسی</title>
+<style>
+:root{--a:#4f46e5;--bg:#eef0ff;--card:#fff;--ink:#1e1b3a;--mute:#6b6885}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Vazirmatn,Tahoma,sans-serif;min-height:100vh}
+header{background:linear-gradient(135deg,var(--a),color-mix(in srgb,var(--a),#000 35%));color:#fff;padding:18px 16px;border-radius:0 0 24px 24px;display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:1.3rem}h2{font-size:1.05rem}main{padding:16px;max-width:34rem;margin:auto}
+.card{display:block;width:100%;text-align:right;background:var(--card);border:0;border-radius:18px;padding:14px;margin-bottom:10px;box-shadow:0 3px 12px #0001}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid .card{text-align:center;margin:0;padding:20px 8px;font-weight:700}
+.ic{display:block;font-size:2.2rem}small{color:var(--mute)}.due{color:#d9364c;font-weight:700}
+button,input,select{font:inherit;color:var(--ink);border:1px solid #8884;border-radius:12px;background:var(--card);padding:9px 14px}
+input,select{width:100%;margin-bottom:8px}.p{background:var(--a);color:#fff;border:0}
+header button{background:#fff3;color:#fff;border:0}
+.days{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:8px}.days input{width:auto;margin:0 0 0 4px}
+.sw{width:42px;height:42px;border-radius:50%;margin:4px}
+#splash{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;justify-content:center;align-items:center;background:linear-gradient(160deg,var(--a),#111033);color:#fff;transition:opacity .6s}
+#splash b{font-size:2.4rem}#splash span{font-size:5rem}
+</style></head><body>
+<div id="splash"><span>📒</span><b>دفتر کلاسی</b><div>مدیریت کلاس‌های خصوصی</div></div>
+<header><h1 id="title"></h1><button id="back">بازگشت</button></header><main id="app"></main>
+<script>
+const $=id=>document.getElementById(id),app=$('app');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+let list=load('classes',[]),look=load('look',{a:'#4f46e5',dark:false}),stack=[['home']],arm='';
+const WD=['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=s=>Number(String(s).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g,''))||0;
+const fa=n=>n.toLocaleString('fa-IR'),money=n=>fa(Math.abs(n))+' تومان';
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const parts=(s,o)=>Object.fromEntries(new Intl.DateTimeFormat('fa-IR-u-ca-persian',o).formatToParts(new Date(s+'T12:00')).map(p=>[p.type,p.value]));
+const fd=s=>{const p=parts(s,{weekday:'long',day:'numeric',month:'long',year:'numeric'});return `${p.weekday} ${p.day} ${p.month} ${p.year}`};
+const mk=s=>{const p=parts(s,{year:'numeric',month:'2-digit'});return num(p.year)*100+num(p.month)};
+const mname=s=>{const p=parts(s,{year:'numeric',month:'long'});return p.month+' '+p.year};
+const sum=(a,k)=>a.reduce((t,x)=>t+x[k],0),debt=s=>sum(s.sessions,'fee')-sum(s.payments,'amount');
+const bal=s=>{const d=debt(s);return d>0?`<span class="due">بدهی ${money(d)}</span>`:`<small>${d<0?'بستانکار '+money(d):'تسویه'}</small>`};
+const btn=(go,html,cls='card row')=>`<button class="${cls}" data-go="${go}">${html}</button>`;
+const tile=(go,ic,t)=>btn(go,`<span class="ic">${ic}</span>${t}`,'card');
+const line=(a,b)=>`<div class="card row"><span>${a}</span><span>${b}</span></div>`;
+const none='<small>موردی ثبت نشده است.</small>';
+function paint(){const r=document.documentElement.style;r.setProperty('--a',look.a);const d=look.dark;
+r.setProperty('--bg',d?'#121220':`color-mix(in srgb,${look.a} 9%,#fff)`);r.setProperty('--card',d?'#1f1f33':'#fff');r.setProperty('--ink',d?'#f1f0ff':'#1e1b3a');r.setProperty('--mute',d?'#a9a6c4':'#6b6885')}
+function store(){try{localStorage.setItem('classes',JSON.stringify(list));return true}catch(e){alert('ذخیره نشد');return false}}
+const dates=()=>{let h='';for(let i=30;i>=-365;i--){const d=new Date();d.setDate(d.getDate()+i);h+=`<option value="${iso(d)}" ${i?'':'selected'}>${fd(iso(d))}</option>`}return h};
+// بدهی ماهانه: پرداخت‌ها ابتدا قدیمی‌ترین جلسه‌ها را تسویه می‌کنند
+function debtMonths(){const m={};list.forEach(s=>{let paid=sum(s.payments,'amount');[...s.sessions].sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>{const u=x.fee-Math.min(paid,x.fee);paid-=x.fee-u;if(u>0)add(m,x.date,s.name,u)})});return m}
+function payMonths(){const m={};list.forEach(s=>s.payments.forEach(x=>add(m,x.date,s.name,x.amount,x.date)));return m}
+function add(m,date,name,v,day){const o=m[mk(date)]??={name:mname(date),total:0,rows:[]};o.total+=v;const r=!day&&o.rows.find(r=>r.n===name);r?r.v+=v:o.rows.push({n:name,v,day})}
+function months(m){return Object.keys(m).sort().reverse().map(k=>`<details class="card"><summary><b>${m[k].name}</b> — ${money(m[k].total)}</summary>${m[k].rows.map(r=>`<p>${esc(r.n)}: ${money(r.v)}${r.day?`<br><small>${fd(r.day)}</small>`:''}</p>`).join('')}</details>`).join('')||none}
+
+const V={
+home:()=>['دفتر کلاسی',`<div class="grid">${tile('students','🎓','دانشجویان')}${tile('pays','💳','پرداختی‌ها')}${tile('debts','🧾','بدهی‌ها')}${tile('reports','📊','گزارش کلاس‌ها')}${tile('week','🗓️','برنامه هفتگی')}${tile('settings','🎨','تنظیمات')}</div>`],
+students:()=>['دانشجویان',`<button class="card p" data-go="form">➕ افزودن دانشجو</button>${list.map(s=>btn('s:'+s.id,`<span>🎓 <b>${esc(s.name)}</b><br><small>${esc(s.grade)}</small></span>${bal(s)}`)).join('')||none}`],
+form:id=>{const s=list.find(x=>x.id===id)||{days:[]};const f=(n,l,v,x='')=>`<label>${l}<input name="${n}" value="${esc(v)}" ${x}></label>`;return[id?'ویرایش':'دانشجوی جدید',`<form class="card" data-f="student">${f('name','نام و نام خانوادگی',s.name,'required')}${f('grade','پایه کلاسی',s.grade)}${f('phone','شماره تماس',s.phone,'inputmode="tel"')}${f('fee','هزینه هر جلسه (تومان)',s.fee,'inputmode="numeric" required')}${f('time','ساعت کلاس',s.time,'type="time"')}<div class="days">${WD.map((d,i)=>`<label><input type="checkbox" name="days" value="${i}" ${s.days.includes(i)?'checked':''}>${d}</label>`).join('')}</div><button class="p">ذخیره</button></form>`]},
+s:id=>{const s=list.find(x=>x.id===id);const rows=(k,f)=>s[k].map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)).map(([x,i])=>line(`${fd(x.date)}<br><small>${f(x)}</small>`,`<button data-del="${k}:${i}">${arm===k+':'+i?'مطمئنید؟':'🗑️'}</button>`)).join('')||none;
+return[esc(s.name),`<div class="card">📚 پایه: ${esc(s.grade)}<br>📞 ${esc(s.phone)}<br>💰 هر جلسه: ${money(s.fee)}<br>🗓️ ${s.days.map(i=>WD[i]).join('، ')} ${esc(s.time)}<br>${bal(s)}</div><button data-go="form:${id}">✏️ ویرایش</button> <button data-act="remove">${arm==='all'?'برای حذف دوباره بزنید':'🗑️ حذف دانشجو'}</button> <button data-go="r:${id}">📊 گزارش</button>
+<h2>ثبت جلسه</h2><form data-f="sessions"><select name="date">${dates()}</select><input type="time" name="time" required value="${esc(s.time)}"><button class="p">ثبت جلسه</button></form>
+<h2>ثبت پرداخت</h2><form data-f="payments"><select name="date">${dates()}</select><input name="amount" inputmode="numeric" placeholder="مبلغ (تومان)" required><button class="p">ثبت پرداخت</button></form>
+<h2>جلسه‌ها (${fa(s.sessions.length)})</h2>${rows('sessions',x=>'ساعت '+esc(x.time)+'، '+money(x.fee))}<h2>پرداختی‌ها</h2>${rows('payments',x=>money(x.amount))}`]},
+pays:()=>['پرداختی‌ها',`<div class="grid">${tile('paym','📅','پرداخت‌های ماهیانه')}${tile('payt','💰','پرداخت‌های کل')}</div>`],
+paym:()=>['پرداخت‌های ماهیانه',months(payMonths())],
+payt:()=>['پرداخت‌های کل',line('<b>جمع کل</b>',`<b>${money(list.reduce((t,s)=>t+sum(s.payments,'amount'),0))}</b>`)+list.map(s=>line(esc(s.name),money(sum(s.payments,'amount')))).join('')],
+debts:()=>['بدهی‌ها',`<div class="grid">${tile('debtt','🧾','بدهی کل')}${tile('debtm','📆','بدهی ماه‌ها')}</div>`],
+debtt:()=>['بدهی کل',line('<b>جمع کل</b>',`<b class="due">${money(list.reduce((t,s)=>t+Math.max(0,debt(s)),0))}</b>`)+(list.filter(s=>debt(s)>0).map(s=>btn('s:'+s.id,`<span>${esc(s.name)}</span>${bal(s)}`)).join('')||none)],
+debtm:()=>['بدهی برحسب ماه',months(debtMonths())],
+reports:()=>['گزارش کلاس‌ها',list.map(s=>btn('r:'+s.id,`<span>📊 ${esc(s.name)}</span><small>${fa(s.sessions.length)} جلسه</small>`)).join('')||none],
+r:id=>{const s=list.find(x=>x.id===id);return['گزارش '+esc(s.name),`<div class="grid"><button class="card" data-exp="pdf"><span class="ic">📕</span>PDF</button><button class="card" data-exp="docx"><span class="ic">📘</span>Word</button><button class="card" data-exp="xlsx"><span class="ic">📗</span>Excel</button></div><div class="card" style="margin-top:12px;overflow:auto">${table(s)}</div>`]},
+week:()=>['برنامه هفتگی',WD.map((d,i)=>`<h2>${d}</h2>`+(list.filter(s=>s.days.includes(i)).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(s=>btn('s:'+s.id,`<span>${esc(s.name)}</span><span>${esc(s.time)}</span>`)).join('')||'<small>بدون کلاس</small>')).join('')],
+settings:()=>['تنظیمات',`<h2>رنگ برنامه</h2>${['#4f46e5','#0f766e','#be185d','#c2410c','#1d4ed8','#7e22ce','#15803d','#334155'].map(c=>`<button class="sw" style="background:${c}" data-color="${c}" aria-label="رنگ"></button>`).join('')}<button class="card" data-act="dark">${look.dark?'☀️ زمینه روشن':'🌙 زمینه تیره'}</button><h2>پشتیبان‌گیری</h2><button class="card" data-act="backup">💾 ذخیره فایل پشتیبان</button><label class="card">♻️ بازیابی (جایگزین اطلاعات فعلی می‌شود)<input type="file" id="restore"></label>`]};
+
+function data(s){const a=[...s.sessions].sort((a,b)=>a.date.localeCompare(b.date)),p=[...s.payments].sort((a,b)=>a.date.localeCompare(b.date));
+const r=[['تاریخ کلاس','ساعت','تاریخ پرداخت','مبلغ پرداختی']];for(let i=0;i<Math.max(a.length,p.length);i++)r.push([a[i]?fd(a[i].date):'',a[i]?.time||'',p[i]?fd(p[i].date):'',p[i]?money(p[i].amount):'']);
+r.push(['تعداد جلسات',fa(a.length),'جمع پرداختی',money(sum(p,'amount'))]);const d=debt(s);r.push(['','',d<0?'بستانکار':'بدهی',money(d)]);return r}
+const table=s=>`<table border="1" style="border-collapse:collapse;width:100%;font-size:.8rem;text-align:center">${data(s).map(r=>`<tr>${r.map(c=>`<td style="padding:4px">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+const CRC=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function zip(files){const out=[],dir=[],le=(n,b)=>[...Array(b)].map((_,i)=>n>>>8*i&255),enc=new TextEncoder();let off=0;
+for(const [n,t] of Object.entries(files)){const name=enc.encode(n),d=enc.encode(t);let c=-1;for(const b of d)c=CRC[(c^b)&255]^(c>>>8);const h=[...le(20,2),...le(2048,2),...le(0,2),...le(0,2),...le(33,2),...le((c^-1)>>>0,4),...le(d.length,4),...le(d.length,4),...le(name.length,2),0,0];
+out.push(...le(0x04034b50,4),...h,...name);for(const b of d)out.push(b);dir.push(...le(0x02014b50,4),...le(20,2),...h,...le(0,2),...le(0,2),...le(0,2),...le(0,4),...le(off,4),...name);off=out.length}
+const k=Object.keys(files).length;return new Uint8Array([...out,...dir,...le(0x06054b50,4),0,0,0,0,...le(k,2),...le(k,2),...le(dir.length,4),...le(off,4),0,0])}
+const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',OD='http://schemas.openxmlformats.org/officeDocument/2006/relationships',PK='http://schemas.openxmlformats.org/package/2006/',CT='application/vnd.openxmlformats-officedocument.';
+const rel=(type,target)=>`${X}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${OD}/${type}" Target="${target}"/></Relationships>`;
+const types=o=>`${X}<Types xmlns="${PK}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${o.map(([p,t])=>`<Override PartName="/${p}" ContentType="${CT}${t}+xml"/>`).join('')}</Types>`;
+function docx(s){const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const p=t=>`<w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rtl/></w:rPr><w:t>${esc(t)}</w:t></w:r></w:p>`;
+const bd=['top','left','bottom','right','insideH','insideV'].map(n=>`<w:${n} w:val="single" w:sz="4"/>`).join('');
+return zip({'[Content_Types].xml':types([['word/document.xml','wordprocessingml.document.main']]),'_rels/.rels':rel('officeDocument','word/document.xml'),
+'word/document.xml':`${X}<w:document xmlns:w="${W}"><w:body>${p('گزارش کلاس '+s.name)}<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${bd}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>${data(s).map(r=>`<w:tr>${r.map(c=>`<w:tc>${p(c)}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl><w:p/></w:body></w:document>`})}
+function xlsx(s){const M='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+return zip({'[Content_Types].xml':types([['xl/workbook.xml','spreadsheetml.sheet.main'],['xl/worksheets/sheet1.xml','spreadsheetml.worksheet']]),'_rels/.rels':rel('officeDocument','xl/workbook.xml'),
+'xl/workbook.xml':`${X}<workbook xmlns="${M}" xmlns:r="${OD}"><sheets><sheet name="گزارش" sheetId="1" r:id="rId1"/></sheets></workbook>`,'xl/_rels/workbook.xml.rels':rel('worksheet','worksheets/sheet1.xml'),
+'xl/worksheets/sheet1.xml':`${X}<worksheet xmlns="${M}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="4" width="28" customWidth="1"/></cols><sheetData>${[['گزارش کلاس '+s.name],...data(s)].map(r=>`<row>${r.map(c=>`<c t="inlineStr"><is><t>${esc(c)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`})}
+function save(name,mime,bytes){let b='';for(const x of bytes)b+=String.fromCharCode(x);
+if(window.Android)Android.save(name,mime,btoa(b));else{const a=document.createElement('a');a.href=`data:${mime};base64,${btoa(b)}`;a.download=name;a.click()}}
+
+function render(){const [n,id]=stack.at(-1),[t,h]=V[n](id);$('title').innerHTML=t;app.innerHTML=h;$('back').hidden=stack.length<2;
+const f=$('restore');if(f)f.onchange=async()=>{try{const d=JSON.parse(await f.files[0].text());if(!Array.isArray(d)||!d.every(s=>s.id&&s.sessions&&s.payments&&s.days))throw 0;list=d;if(store()){stack=[['home']];render()}}catch(e){alert('فایل پشتیبان معتبر نیست')}}}
+function goBack(){if(stack.length<2)return false;stack.pop();arm='';render();return true}
+$('back').onclick=goBack;
+app.onsubmit=e=>{e.preventDefault();const d=new FormData(e.target),k=e.target.dataset.f,[,id]=stack.at(-1);let s=list.find(x=>x.id===id);
+if(k==='student'){if(!s){s={id:'s'+Date.now(),sessions:[],payments:[]};list.push(s)}Object.assign(s,{name:d.get('name'),grade:d.get('grade'),phone:d.get('phone'),time:d.get('time'),fee:num(d.get('fee')),days:d.getAll('days').map(Number)});if(store())goBack();return}
+if(k==='sessions')s.sessions.push({date:d.get('date'),time:d.get('time'),fee:s.fee});else{const a=num(d.get('amount'));if(!a)return;s.payments.push({date:d.get('date'),amount:a})}store();render()};
+app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const {go,act,del,color,exp}=b.dataset,[,id]=stack.at(-1),s=list.find(x=>x.id===id);
+if(go){stack.push(go.split(':'));arm='';scrollTo(0,0)}
+else if(color||act==='dark'){color?look.a=color:look.dark=!look.dark;localStorage.setItem('look',JSON.stringify(look));paint()}
+else if(act==='backup'){save('class-backup.json','application/json',new TextEncoder().encode(JSON.stringify(list)));return}
+else if(exp){const name='report-'+iso(new Date())+'.'+exp;
+if(exp==='pdf'){const html=`<html dir="rtl"><meta charset="utf-8"><h2>گزارش کلاس ${esc(s.name)}</h2>${table(s)}</html>`;window.Android?Android.pdf(html,name):print()}
+else save(name,CT+(exp==='docx'?'wordprocessingml.document':'spreadsheetml.sheet'),exp==='docx'?docx(s):xlsx(s));return}
+else if(act==='remove'){if(arm!=='all')arm='all';else{list=list.filter(x=>x!==s);store();goBack();return}}
+else if(del){if(arm!==del)arm=del;else{const [k,i]=del.split(':');s[k].splice(+i,1);arm='';store()}}
+else return;render()};
+paint();render();setTimeout(()=>{$('splash').style.opacity=0;setTimeout(()=>$('splash').remove(),600)},2500);
+</script></body></html>
